@@ -1,6 +1,6 @@
 {
   "rules": {
-    ".read": "auth != null",
+    ".read": false,
     ".write": false,
     "users": {
       "$uid": {
@@ -22,7 +22,10 @@
     },
     "likes": {
       "$post": {
-        "$uid": { ".write": "auth != null && auth.uid === $uid", ".read": "auth != null" }
+        "$uid": {
+          ".write": "auth != null && auth.uid === $uid",
+          ".read": "auth != null"
+        }
       }
     },
     "comments": {
@@ -34,13 +37,28 @@
       }
     },
     "follows": {
-      "$uid": { ".read": "auth != null", "$target": { ".write": "auth != null && auth.uid === $uid" } }
+      "$uid": {
+        ".read": "auth != null",
+        "$target": {
+          ".write": "auth != null && auth.uid === $uid"
+        }
+      }
     },
     "friendRequests": {
-      "$to": { ".read": "auth != null && auth.uid === $to", "$from": { ".write": "auth != null && auth.uid === $from" } }
+      "$to": {
+        ".read": "auth != null && auth.uid === $to",
+        "$from": {
+          ".write": "auth != null && auth.uid === $from"
+        }
+      }
     },
     "friends": {
-      "$uid": { ".read": "auth != null && auth.uid === $uid", "$other": { ".write": "auth != null && (auth.uid === $uid || auth.uid === $other)" } }
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        "$other": {
+          ".write": "auth != null && (auth.uid === $uid || auth.uid === $other)"
+        }
+      }
     },
     "chats": {
       "$chat": {
@@ -57,7 +75,10 @@
       }
     },
     "notifications": {
-      "$uid": { ".read": "auth != null && auth.uid === $uid", ".write": "auth != null && auth.uid === $uid" }
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": "auth != null && auth.uid === $uid"
+      }
     }
   }
 }
