@@ -1,0 +1,63 @@
+{
+  "rules": {
+    ".read": "auth != null",
+    ".write": false,
+    "users": {
+      "$uid": {
+        ".read": "auth != null && (auth.uid === $uid || data.child('private').val() !== true)",
+        ".write": "auth != null && auth.uid === $uid"
+      }
+    },
+    "usernames": {
+      "$username": {
+        ".read": "auth != null",
+        ".write": "auth != null && ((!data.exists() && newData.val() === auth.uid) || data.val() === auth.uid)"
+      }
+    },
+    "posts": {
+      ".read": "auth != null",
+      "$post": {
+        ".write": "auth != null && ((!data.exists() && newData.child('uid').val() === auth.uid) || data.child('uid').val() === auth.uid)"
+      }
+    },
+    "likes": {
+      "$post": {
+        "$uid": { ".write": "auth != null && auth.uid === $uid", ".read": "auth != null" }
+      }
+    },
+    "comments": {
+      "$post": {
+        ".read": "auth != null",
+        "$comment": {
+          ".write": "auth != null && ((!data.exists() && newData.child('uid').val() === auth.uid) || data.child('uid').val() === auth.uid)"
+        }
+      }
+    },
+    "follows": {
+      "$uid": { ".read": "auth != null", "$target": { ".write": "auth != null && auth.uid === $uid" } }
+    },
+    "friendRequests": {
+      "$to": { ".read": "auth != null && auth.uid === $to", "$from": { ".write": "auth != null && auth.uid === $from" } }
+    },
+    "friends": {
+      "$uid": { ".read": "auth != null && auth.uid === $uid", "$other": { ".write": "auth != null && (auth.uid === $uid || auth.uid === $other)" } }
+    },
+    "chats": {
+      "$chat": {
+        ".read": "auth != null && data.child('members').child(auth.uid).val() === true",
+        ".write": "auth != null && (data.child('members').child(auth.uid).val() === true || (!data.exists() && newData.child('members').child(auth.uid).val() === true))"
+      }
+    },
+    "messages": {
+      "$chat": {
+        ".read": "auth != null && root.child('chats').child($chat).child('members').child(auth.uid).val() === true",
+        "$message": {
+          ".write": "auth != null && root.child('chats').child($chat).child('members').child(auth.uid).val() === true && ((!data.exists() && newData.child('uid').val() === auth.uid) || data.child('uid').val() === auth.uid)"
+        }
+      }
+    },
+    "notifications": {
+      "$uid": { ".read": "auth != null && auth.uid === $uid", ".write": "auth != null && auth.uid === $uid" }
+    }
+  }
+}
