@@ -1,9 +1,10 @@
-name: Deploy WIYOU Universe to GitHub Pages
+name: Deploy WIYOU projects to GitHub Pages
 on:
   push:
     branches: [main]
     paths:
       - "wiyou-universe/**"
+      - "wiyou-after/**"
       - ".github/workflows/wiyou-universe-pages.yml"
   workflow_dispatch:
 permissions:
@@ -21,8 +22,14 @@ jobs:
         uses: actions/checkout@v4
       - name: Prepare site
         run: |
-          mkdir -p _site
-          cp -R wiyou-universe/. _site/
+          mkdir -p _site/wiyou-universe _site/wiyou-after
+          cp -R wiyou-universe/. _site/wiyou-universe/
+          cp -R wiyou-after/. _site/wiyou-after/
+          cat > _site/index.html <<'EOF'
+          <!doctype html>
+          <html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>WIYOU Projects</title>
+          <body style="margin:0;background:#080d0c;color:#edf4ee;font:16px system-ui;min-height:100vh;display:grid;place-items:center"><main style="width:min(680px,90vw)"><p style="letter-spacing:.25em;color:#a6e3bd">WIYOU PROJECTS</p><h1>Выбери мир</h1><p><a style="color:#a6e3bd" href="./wiyou-after/">WIYOU AFTER — 3D Survival World</a></p><p><a style="color:#a6e3bd" href="./wiyou-universe/">WIYOU UNIVERSE — Space Explorer</a></p></main></body></html>
+          EOF
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
