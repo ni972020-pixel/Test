@@ -151,7 +151,7 @@ exports.updateTradeOffer = onCall(async (request) => {
   }
   const result = await db.ref(ROOT).transaction((market) => {
     const trade = market && market.trades && market.trades[tradeId];
-    if (!trade || !trade.participants || trade.participants[uid] !== true || trade.status !== "open") return;
+    if (!trade || !trade.participants || trade.participants[uid] !== true || !["open", "countdown"].includes(trade.status)) return;
     if (!market.inventory || !market.inventory[uid]) return;
     const oldIds = trade.offers[uid] || [];
     for (const id of oldIds) {
@@ -164,7 +164,16 @@ exports.updateTradeOffer = onCall(async (request) => {
     }
     for (const id of itemIds) market.inventory[uid][id].reservedBy = tradeId;
     trade.offers[uid] = itemIds;
-    trade.accepted = { [Object.keys(trade.participants)[0]]: false, [Object.keys(trade.participants)[1]]: false };
+    trade.offerItems = trade.offerItems || {};
+    trade.offerItems[uid] = itemIds.map((id) => {
+      const item = market.inventory[uid][id];
+      return { id, name: cleanText(item.name, 60), icon: cleanText(item.icon, 8), rarity: cleanText(item.rarity, 24) };
+    });
+    const participants = Object.keys(trade.participants);
+    trade.accepted = { [participants[0]]: false, [participants[1]]: false };
+    trade.status = "open";
+    delete trade.countdownVersion;
+    delete trade.countdownStartedAt;
     trade.version = Number(trade.version || 0) + 1;
     return market;
   });
@@ -234,6 +243,26 @@ exports.acceptTrade = onCall({ timeoutSeconds: 30 }, async (request) => {
   });
   if (!result.committed) throw new HttpsError("aborted", "Обмен отменён: состояние предметов изменилось.");
   return { status: "completed" };
+});
+
+
+exports.unacceptTrade = onCall(async (request) => {
+  const uid = requireUser(request);
+  const tradeId = request.data && request.data.tradeId;
+  if (!validId(tradeId)) throw new HttpsError("invalid-argument", "Некорректный трейд.");
+  const result = await db.ref(ROOT).transaction((market) => {
+    const trade = market && market.trades && market.trades[tradeId];
+    if (!trade || !trade.participants || trade.participants[uid] !== true ||
+        !["open", "countdown"].includes(trade.status)) return;
+    trade.accepted[uid] = false;
+    trade.status = "open";
+    delete trade.countdownVersion;
+    delete trade.countdownStartedAt;
+    trade.version = Number(trade.version || 0) + 1;
+    return market;
+  });
+  failIfAborted(result, "Нельзя отозвать подтверждение: трейд уже завершён.");
+  return { success: true };
 });
 
 exports.cancelTrade = onCall(async (request) => {
