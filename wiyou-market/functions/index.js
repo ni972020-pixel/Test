@@ -490,7 +490,9 @@ exports.createOffer = onCall(async (request) => {
     const listing = market && market.listings && market.listings[listingId];
     if (!listing || listing.status !== "active" || listing.sellerId === uid) return;
     market.offers = market.offers || {};
-    market.offers[offerId] = { listingId, buyerId: uid, sellerId: listing.sellerId, amount, status: "pending", createdAt: Date.now() };
+    const offer = { listingId, buyerId: uid, sellerId: listing.sellerId, amount, status: "pending", createdAt: Date.now() };
+    market.offers[offerId] = offer;
+    market.userOffers = market.userOffers || {}; market.userOffers[listing.sellerId] = market.userOffers[listing.sellerId] || {}; market.userOffers[listing.sellerId][offerId] = offer;
     notify(market, listing.sellerId, "offer", "Новое предложение цены", "Покупатель предложил свою цену.", { offerId, listingId, amount });
     return market;
   });
@@ -508,6 +510,8 @@ exports.respondOffer = onCall(async (request) => {
     if (!offer || offer.sellerId !== uid || offer.status !== "pending" || !listing || listing.status !== "active") return;
     offer.status = accept ? "accepted" : "declined";
     offer.respondedAt = Date.now();
+    if (market.userOffers && market.userOffers[uid] && market.userOffers[uid][offerId]) market.userOffers[uid][offerId] = { ...offer };
+    market.userOffers = market.userOffers || {}; market.userOffers[offer.buyerId] = market.userOffers[offer.buyerId] || {}; market.userOffers[offer.buyerId][offerId] = { ...offer };
     notify(market, offer.buyerId, "offer", accept ? "Предложение принято" : "Предложение отклонено", "Ответ продавца получен.", { offerId });
     return market;
   });
@@ -532,6 +536,8 @@ exports.buyAcceptedOffer = onCall(async (request) => {
     market.inventory[uid][listing.itemId] = { name: listing.name, icon: listing.icon, rarity: listing.rarity, acquiredAt: Date.now(), sourceListing: offer.listingId };
     listing.status = "sold"; listing.buyerId = uid; listing.soldAt = Date.now();
     offer.status = "completed"; offer.completedAt = Date.now();
+    if (market.userOffers && market.userOffers[offer.sellerId] && market.userOffers[offer.sellerId][offerId]) market.userOffers[offer.sellerId][offerId] = { ...offer };
+    if (market.userOffers && market.userOffers[uid] && market.userOffers[uid][offerId]) market.userOffers[uid][offerId] = { ...offer };
     market.ledger = market.ledger || {};
     const ledgerId = crypto.randomUUID();
     const entry = { type: "offer_purchase", buyerId: uid, sellerId: offer.sellerId, listingId: offer.listingId, amount: price, createdAt: Date.now() };
