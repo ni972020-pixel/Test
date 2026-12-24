@@ -46,6 +46,7 @@ exports.createProfile = onCall(async (request) => {
   if (!result.committed && !result.snapshot.exists()) {
     throw new HttpsError("aborted", "Не удалось создать профиль.");
   }
+  await db.ref(ROOT + "/publicUsers/" + uid).set(result.snapshot.val().public);
   return { created: result.committed, profile: result.snapshot.val() };
 });
 
@@ -64,6 +65,7 @@ exports.createListing = onCall(async (request) => {
     if (!market.listings) market.listings = {};
     market.listings[listingId] = {
       sellerId: uid,
+      sellerName: cleanText(market.users[uid] && market.users[uid].public && market.users[uid].public.displayName, 24) || "Collector",
       itemId,
       name: cleanText(item.name, 60),
       icon: cleanText(item.icon, 8),
@@ -235,7 +237,10 @@ exports.finalizeTrade = onCall(async (request) => {
       market.notifications = market.notifications || {};
       market.notifications[owner] = market.notifications[owner] || {};
       market.notifications[owner][notificationId] = { type: "trade", title: "Трейд завершён", body: "Предметы обменены.", tradeId, createdAt: Date.now(), read: false };
-      if (market.users && market.users[owner] && market.users[owner].public) market.users[owner].public.completedTrades = Number(market.users[owner].public.completedTrades || 0) + 1;
+      if (market.users && market.users[owner] && market.users[owner].public) {
+        market.users[owner].public.completedTrades = Number(market.users[owner].public.completedTrades || 0) + 1;
+        market.publicUsers = market.publicUsers || {}; market.publicUsers[owner] = { ...market.users[owner].public };
+      }
     }
     return market;
   });
@@ -335,6 +340,7 @@ exports.updateProfile = onCall(async (request) => {
     return market;
   });
   failIfAborted(result, "Профиль не найден.");
+  await db.ref(ROOT + "/publicUsers/" + uid).update({ displayName, updatedAt: Date.now() });
   return { success: true };
 });
 exports.claimDailyCoins = onCall(async (request) => {
@@ -554,6 +560,7 @@ exports.createReview = onCall(async (request) => {
       const count = Number(seller.reviewCount || 0), average = Number(seller.reputation || 0);
       seller.reputation = Number(((average * count + rating) / (count + 1)).toFixed(2));
       seller.reviewCount = count + 1;
+      market.publicUsers = market.publicUsers || {}; market.publicUsers[ledger.sellerId] = { ...seller };
     }
     notify(market, ledger.sellerId, "review", "Новый отзыв", "Покупатель оставил отзыв о сделке.");
     return market;
