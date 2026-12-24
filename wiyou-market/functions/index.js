@@ -233,6 +233,10 @@ exports.finalizeTrade = onCall(async (request) => {
     trade.status = "completed";
     trade.completedAt = Date.now();
     trade.accepted = { [a]: true, [b]: true };
+    const ledgerId = crypto.randomUUID(), entry = { type: "trade", buyerId: a, sellerId: b, amount: 0, tradeId, createdAt: Date.now() };
+    market.ledger = market.ledger || {}; market.ledger[ledgerId] = entry;
+    market.userLedger = market.userLedger || {};
+    for (const owner of [a, b]) { market.userLedger[owner] = market.userLedger[owner] || {}; market.userLedger[owner][ledgerId] = entry; }
     for (const [owner, partner] of [[a,b],[b,a]]) {
       const notificationId = crypto.randomUUID();
       market.notifications = market.notifications || {};
