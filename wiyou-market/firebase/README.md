@@ -1,11 +1,11 @@
 # WIYOU MARKET — Firebase backend
 
-The static client lives in `../index.html`. Trusted operations live in `../functions/index.js`. VCoin and collectibles are virtual in-app items only; they have no cash value and cannot be withdrawn.
+The static client lives in `../index.html`. Trusted operations live in `../functions/index.js`. VCoin and all listings are virtual in-app representations only; they have no cash value and cannot be withdrawn.
 
 ## Implemented callable operations
 
-- Accounts: `createProfile` (new profiles start at **0 VCoin**) and `updateProfile`.
-- Marketplace: `createListing`, `buyListing`.
+- Accounts: username-only registration and sign-in (the user never enters an email). The client converts the normalized nickname to a deterministic internal Firebase Auth email; passwords are handled by Firebase Authentication and are never stored in Realtime Database. Initial public/private profile records are created once under rules that enforce a zero starting balance. `updateProfile` remains a callable server operation.
+- Marketplace: `createListing` supports both a user's own virtual product listing (title, category, description, icon, VCoin price) and listing an owned inventory item; `buyListing` transfers the virtual item and VCoin atomically.
 - Price offers: `createOffer`, `respondOffer`, `buyAcceptedOffer`.
 - Trades: `createTrade`, `updateTradeOffer`, `acceptTrade`, `unacceptTrade`, `cancelTrade`, `finalizeTrade`. Items are reserved; both users accept; after three seconds the server validates and transfers both sides atomically. A scheduled fallback completes a valid countdown if both browsers close.
 - Auctions: `createAuction`, `placeBid`, `closeAuction`. Bids escrow VCoin; a higher bid refunds the previous leader. Scheduled settlement closes expired auctions.
@@ -13,7 +13,7 @@ The static client lives in `../index.html`. Trusted operations live in `../funct
 - Reputation: `createReview` accepts one review per completed purchase/auction ledger entry and updates seller reputation.
 - User data: `toggleWishlist`, `markNotificationsRead`.
 
-The browser does not write wallet balances, inventory ownership, listing/auction status, trade acceptance, offers, reviews, notifications, or transaction history directly. Those mutations are performed by callable Cloud Functions.
+The browser may create a user's initial public profile, initial private profile with exactly `vcoinBalance: 0`, and public profile mirror once. It cannot change those records afterward. The browser does not write wallet balances after initialization, inventory ownership, listing/auction status, trade acceptance, offers, reviews, notifications, or transaction history directly. Those mutations are performed by callable Cloud Functions.
 
 ## Data layout
 
@@ -32,7 +32,7 @@ The browser does not write wallet balances, inventory ownership, listing/auction
 ## Firebase Console prerequisites
 
 1. Confirm that the existing Firebase project is the intended project.
-2. Enable **Authentication → Sign-in method → Email/Password**.
+2. Enable **Authentication → Sign-in method → Email/Password**. This provider is used internally by Firebase; the WIYOU interface asks users only for a nickname and password.
 3. Confirm that the Realtime Database instance is active.
 4. From the repository root, deploy:
    - `firebase deploy --only database`
@@ -44,4 +44,4 @@ GitHub Pages hosts only the static frontend; it does not deploy Firebase rules o
 
 ## Verification and launch status
 
-The frontend and Functions source have been syntax-checked, and the database rules have been parsed as JSON. This is not an end-to-end Firebase test. The backend has **not** been deployed or verified against live Firebase accounts in this session. Before public launch, deploy the rules/functions, run Emulator Suite tests, test with two separate accounts, add operational monitoring/rate limits, and verify scheduler execution and billing.
+The frontend and Functions source have been syntax-checked, and the database rules have been parsed as JSON. This is not an end-to-end Firebase test. The Cloud Functions backend has **not** been deployed or verified against live Firebase accounts in this session. Username/password account creation and first-profile setup are implemented in the static client and database rules, but live Firebase Auth/provider settings still need to be verified. Before public launch, deploy the rules/functions, run Emulator Suite tests, test with two separate accounts, add operational monitoring/rate limits, and verify scheduler execution and billing.
