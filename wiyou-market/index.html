@@ -164,7 +164,16 @@ async function cancelRemoteTrade(){
 async function claimDaily(){if(!auth.currentUser)return authMessage('Сначала войдите в аккаунт.');if(state.dailyClaimed)return authMessage('Сегодняшний предмет уже получен.');try{const result=await functions.httpsCallable('claimDailyItem')({});state.dailyClaimed=true;authMessage('Получен предмет: '+result.data.reward.name);render()}catch(e){authMessage(firebaseError(e))}}
 function updateBalance(){$('#balance').textContent=money(state.balance)}
 
-const firebaseConfig={"apiKey":"AIzaSyDQKByL00P5IdIMihBs13C40xlzhW8_9Bs","authDomain":"server-c8750.firebaseapp.com","databaseURL":"https://server-c8750-default-rtdb.firebaseio.com","projectId":"server-c8750","storageBucket":"server-c8750.firebasestorage.app","messagingSenderId":"512459001568","appId":"1:512459001568:web:b15e7e7c9948389de24a85"};
+const firebaseConfig={
+ "apiKey":"AIzaSyDQKByLO0P5IdIMihBs13C40xlzhW8_9Bs",
+ "authDomain":"server-c8750.firebaseapp.com",
+ "databaseURL":"https://server-c8750-default-rtdb.firebaseio.com",
+ "projectId":"server-c8750",
+ "storageBucket":"server-c8750.firebasestorage.app",
+ "messagingSenderId":"512459001568",
+ "appId":"1:512459001568:web:b15e7e7c9948389de24a85",
+ "measurementId":"G-N0YLTTFF7K"
+};
 firebase.initializeApp(firebaseConfig);
 const auth=firebase.auth(),database=firebase.database(),functions=firebase.app().functions('us-central1');
 const authPersistenceReady=auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(error=>{console.warn('Firebase local persistence unavailable',error);return null});
