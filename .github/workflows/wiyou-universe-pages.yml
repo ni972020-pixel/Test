@@ -5,6 +5,7 @@ on:
     paths:
       - "wiyou-universe/**"
       - "wiyou-after/**"
+      - "wiyou-market/**"
       - ".github/workflows/wiyou-universe-pages.yml"
   workflow_dispatch:
 permissions:
@@ -22,13 +23,14 @@ jobs:
         uses: actions/checkout@v4
       - name: Prepare site
         run: |
-          mkdir -p _site/wiyou-universe _site/wiyou-after
+          mkdir -p _site/wiyou-universe _site/wiyou-after _site/wiyou-market
           cp -R wiyou-universe/. _site/wiyou-universe/
           cp -R wiyou-after/. _site/wiyou-after/
+          cp -R wiyou-market/. _site/wiyou-market/
           cat > _site/index.html <<'EOF'
           <!doctype html>
           <html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>WIYOU Projects</title>
-          <body style="margin:0;background:#080d0c;color:#edf4ee;font:16px system-ui;min-height:100vh;display:grid;place-items:center"><main style="width:min(680px,90vw)"><p style="letter-spacing:.25em;color:#a6e3bd">WIYOU PROJECTS</p><h1>Выбери мир</h1><p><a style="color:#a6e3bd" href="./wiyou-after/">WIYOU AFTER — 3D Survival World</a></p><p><a style="color:#a6e3bd" href="./wiyou-universe/">WIYOU UNIVERSE — Space Explorer</a></p></main></body></html>
+          <body style="margin:0;background:#080808;color:#f5f5f5;font:16px system-ui;min-height:100vh;display:grid;place-items:center"><main style="width:min(680px,90vw)"><p style="letter-spacing:.25em;color:#d8ff64">WIYOU PROJECTS</p><h1>Выбери проект</h1><p><a style="color:#d8ff64" href="./wiyou-market/">WIYOU MARKET — Virtual Marketplace</a></p><p><a style="color:#a6e3bd" href="./wiyou-after/">WIYOU AFTER — 3D Survival World</a></p><p><a style="color:#a6e3bd" href="./wiyou-universe/">WIYOU UNIVERSE — Space Explorer</a></p></main></body></html>
           EOF
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
