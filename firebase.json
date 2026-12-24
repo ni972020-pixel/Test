@@ -1,0 +1,12 @@
+{
+  "database": {
+    "rules": "database.rules.json"
+  },
+  "functions": [
+    {
+      "source": "wiyou-market/functions",
+      "codebase": "wiyou-market",
+      "runtime": "nodejs20"
+    }
+  ]
+}
