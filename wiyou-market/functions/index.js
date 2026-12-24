@@ -181,12 +181,11 @@ exports.updateTradeOffer = onCall(async (request) => {
   return { success: true };
 });
 
-exports.acceptTrade = onCall({ timeoutSeconds: 30 }, async (request) => {
+exports.acceptTrade = onCall(async (request) => {
   const uid = requireUser(request);
   const tradeId = request.data && request.data.tradeId;
   if (!validId(tradeId)) throw new HttpsError("invalid-argument", "Некорректный трейд.");
-  const ref = db.ref(ROOT);
-  const acceptedResult = await ref.transaction((market) => {
+  const result = await db.ref(ROOT).transaction((market) => {
     const trade = market && market.trades && market.trades[tradeId];
     if (!trade || !trade.participants || trade.participants[uid] !== true || trade.status !== "open") return;
     const ids = Object.keys(trade.participants);
@@ -199,22 +198,24 @@ exports.acceptTrade = onCall({ timeoutSeconds: 30 }, async (request) => {
     }
     return market;
   });
-  failIfAborted(acceptedResult, "Трейд нельзя принять: проверьте состав или статус.");
-  const acceptedMarket = acceptedResult.snapshot.val();
-  const acceptedTrade = acceptedMarket.trades[tradeId];
-  if (acceptedTrade.status !== "countdown") return { status: "waiting" };
+  failIfAborted(result, "Трейд нельзя принять: проверьте состав или статус.");
+  const trade = result.snapshot.val().trades[tradeId];
+  return { status: trade.status === "countdown" ? "countdown" : "waiting", countdownStartedAt: trade.countdownStartedAt || null };
+});
 
-  const version = acceptedTrade.countdownVersion;
-  await new Promise((resolve) => setTimeout(resolve, 3000));
-  const result = await ref.transaction((market) => {
+exports.finalizeTrade = onCall(async (request) => {
+  const uid = requireUser(request);
+  const tradeId = request.data && request.data.tradeId;
+  if (!validId(tradeId)) throw new HttpsError("invalid-argument", "Некорректный трейд.");
+  const result = await db.ref(ROOT).transaction((market) => {
     const trade = market && market.trades && market.trades[tradeId];
-    if (!trade || trade.status !== "countdown" || trade.version !== version ||
-        trade.countdownVersion !== version) return;
+    if (!trade || !trade.participants || trade.participants[uid] !== true ||
+        trade.status !== "countdown" || Date.now() - Number(trade.countdownStartedAt || 0) < 3000 ||
+        trade.countdownVersion !== trade.version) return;
     const ids = Object.keys(trade.participants);
     if (ids.length !== 2 || !ids.every((id) => trade.accepted[id] === true)) return;
     const [a, b] = ids;
-    const aItems = trade.offers[a] || [];
-    const bItems = trade.offers[b] || [];
+    const aItems = trade.offers[a] || [], bItems = trade.offers[b] || [];
     if (!market.inventory || !market.inventory[a] || !market.inventory[b]) return;
     for (const id of aItems) if (!market.inventory[a][id] || market.inventory[a][id].reservedBy !== tradeId) return;
     for (const id of bItems) if (!market.inventory[b][id] || market.inventory[b][id].reservedBy !== tradeId) return;
@@ -222,29 +223,23 @@ exports.acceptTrade = onCall({ timeoutSeconds: 30 }, async (request) => {
     const movingB = bItems.map((id) => ({ id, item: market.inventory[b][id] }));
     for (const entry of movingA) delete market.inventory[a][entry.id];
     for (const entry of movingB) delete market.inventory[b][entry.id];
-    for (const entry of movingA) {
-      delete entry.item.reservedBy;
-      market.inventory[b][entry.id] = entry.item;
-    }
-    for (const entry of movingB) {
-      delete entry.item.reservedBy;
-      market.inventory[a][entry.id] = entry.item;
-    }
+    for (const entry of movingA) { delete entry.item.reservedBy; market.inventory[b][entry.id] = entry.item; }
+    for (const entry of movingB) { delete entry.item.reservedBy; market.inventory[a][entry.id] = entry.item; }
     trade.status = "completed";
     trade.completedAt = Date.now();
     trade.accepted = { [a]: true, [b]: true };
-    if (market.users && market.users[a] && market.users[a].public) {
-      market.users[a].public.completedTrades = Number(market.users[a].public.completedTrades || 0) + 1;
-    }
-    if (market.users && market.users[b] && market.users[b].public) {
-      market.users[b].public.completedTrades = Number(market.users[b].public.completedTrades || 0) + 1;
+    for (const [owner, partner] of [[a,b],[b,a]]) {
+      const notificationId = crypto.randomUUID();
+      market.notifications = market.notifications || {};
+      market.notifications[owner] = market.notifications[owner] || {};
+      market.notifications[owner][notificationId] = { type: "trade", title: "Трейд завершён", body: "Предметы обменены.", tradeId, createdAt: Date.now(), read: false };
+      if (market.users && market.users[owner] && market.users[owner].public) market.users[owner].public.completedTrades = Number(market.users[owner].public.completedTrades || 0) + 1;
     }
     return market;
   });
-  if (!result.committed) throw new HttpsError("aborted", "Обмен отменён: состояние предметов изменилось.");
+  if (!result.committed) throw new HttpsError("failed-precondition", "Отсчёт истёк или трейд изменился. Обмен не выполнен.");
   return { status: "completed" };
 });
-
 
 exports.unacceptTrade = onCall(async (request) => {
   const uid = requireUser(request);
@@ -318,4 +313,251 @@ exports.claimDailyItem = onCall(async (request) => {
   });
   failIfAborted(result, "Ежедневный предмет уже получен или профиль ещё не готов.");
   return { success: true, itemId, reward, day };
+});
+
+
+function notify(market, uid, type, title, body, extra = {}) {
+  market.notifications = market.notifications || {};
+  market.notifications[uid] = market.notifications[uid] || {};
+  const id = crypto.randomUUID();
+  market.notifications[uid][id] = { type, title, body, createdAt: Date.now(), read: false, ...extra };
+}
+exports.updateProfile = onCall(async (request) => {
+  const uid = requireUser(request);
+  const displayName = cleanText(request.data && request.data.displayName, 24);
+  if (displayName.length < 2) throw new HttpsError("invalid-argument", "Имя должно содержать от 2 до 24 символов.");
+  const result = await db.ref(ROOT).transaction((market) => {
+    if (!market || !market.users || !market.users[uid] || !market.users[uid].public) return;
+    market.users[uid].public.displayName = displayName;
+    market.users[uid].public.updatedAt = Date.now();
+    return market;
+  });
+  failIfAborted(result, "Профиль не найден.");
+  return { success: true };
+});
+exports.claimDailyCoins = onCall(async (request) => {
+  const uid = requireUser(request);
+  const day = new Date().toISOString().slice(0, 10);
+  const amount = 10;
+  const result = await db.ref(ROOT).transaction((market) => {
+    const user = market && market.users && market.users[uid];
+    if (!user || !user.private) return;
+    market.dailyCoinClaims = market.dailyCoinClaims || {};
+    market.dailyCoinClaims[uid] = market.dailyCoinClaims[uid] || {};
+    if (market.dailyCoinClaims[uid][day]) return;
+    const balance = Number(user.private.vcoinBalance || 0);
+    if (!Number.isSafeInteger(balance) || balance + amount > Number.MAX_SAFE_INTEGER) return;
+    user.private.vcoinBalance = balance + amount;
+    market.dailyCoinClaims[uid][day] = { amount, claimedAt: Date.now() };
+    market.ledger = market.ledger || {};
+    market.ledger[crypto.randomUUID()] = { type: "daily_reward", buyerId: uid, sellerId: uid, amount, createdAt: Date.now() };
+    notify(market, uid, "reward", "Ежедневная награда", "Начислено 10 VCoin.", { amount });
+    return market;
+  });
+  failIfAborted(result, "Награда уже получена сегодня или профиль ещё не готов.");
+  return { success: true, amount, day };
+});
+exports.createAuction = onCall(async (request) => {
+  const uid = requireUser(request);
+  const itemId = request.data && request.data.itemId;
+  const startPrice = positiveInt(request.data && request.data.startPrice, "Начальная ставка");
+  const durationHours = Number(request.data && request.data.durationHours);
+  if (!validId(itemId) || startPrice > 1000000000 || ![1, 6, 12, 24, 48].includes(durationHours)) throw new HttpsError("invalid-argument", "Проверьте предмет, цену и срок аукциона.");
+  const auctionId = crypto.randomUUID();
+  const result = await db.ref(ROOT).transaction((market) => {
+    const item = market && market.inventory && market.inventory[uid] && market.inventory[uid][itemId];
+    if (!item || item.reservedBy) return;
+    market.auctions = market.auctions || {};
+    market.auctions[auctionId] = { sellerId: uid, itemId, item: { name: cleanText(item.name,60), icon: cleanText(item.icon,8), rarity: cleanText(item.rarity,24) }, startPrice, currentBid: startPrice, highestBidderId: null, endAt: Date.now() + durationHours*3600000, status: "active", createdAt: Date.now() };
+    delete market.inventory[uid][itemId];
+    return market;
+  });
+  failIfAborted(result, "Предмет недоступен или зарезервирован.");
+  return { auctionId };
+});
+exports.placeBid = onCall(async (request) => {
+  const uid = requireUser(request);
+  const auctionId = request.data && request.data.auctionId;
+  const amount = positiveInt(request.data && request.data.amount, "Ставка");
+  if (!validId(auctionId) || amount > 1000000000) throw new HttpsError("invalid-argument", "Некорректная ставка.");
+  const result = await db.ref(ROOT).transaction((market) => {
+    const auction = market && market.auctions && market.auctions[auctionId];
+    if (!auction || auction.status !== "active" || Date.now() >= auction.endAt || auction.sellerId === uid || amount <= Number(auction.currentBid || 0)) return;
+    const bidder = market.users && market.users[uid], previousId = auction.highestBidderId;
+    if (!bidder || !bidder.private) return;
+    const balance = Number(bidder.private.vcoinBalance || 0);
+    if (balance < amount) return;
+    const previous = previousId && market.users && market.users[previousId];
+    if (previousId && (!previous || !previous.private)) return;
+    if (previousId) previous.private.vcoinBalance = Number(previous.private.vcoinBalance || 0) + Number(auction.currentBid || 0);
+    bidder.private.vcoinBalance = balance - amount;
+    auction.currentBid = amount;
+    auction.highestBidderId = uid;
+    auction.updatedAt = Date.now();
+    if (previousId && previousId !== uid) notify(market, previousId, "auction", "Вашу ставку перебили", "Поступила более высокая ставка.", { auctionId });
+    notify(market, uid, "auction", "Ставка принята", "Вы лидируете в аукционе.", { auctionId, amount });
+    return market;
+  });
+  failIfAborted(result, "Ставка отклонена: проверьте баланс, текущую цену и время аукциона.");
+  return { success: true };
+});
+exports.closeAuction = onCall(async (request) => {
+  const uid = requireUser(request);
+  const auctionId = request.data && request.data.auctionId;
+  if (!validId(auctionId)) throw new HttpsError("invalid-argument", "Некорректный аукцион.");
+  const result = await db.ref(ROOT).transaction((market) => {
+    const auction = market && market.auctions && market.auctions[auctionId];
+    if (!auction || auction.status !== "active" || Date.now() < auction.endAt) return;
+    const winnerId = auction.highestBidderId;
+    if (winnerId) {
+      const seller = market.users && market.users[auction.sellerId];
+      if (!seller || !seller.private) return;
+      seller.private.vcoinBalance = Number(seller.private.vcoinBalance || 0) + Number(auction.currentBid || 0);
+      market.inventory = market.inventory || {};
+      market.inventory[winnerId] = market.inventory[winnerId] || {};
+      market.inventory[winnerId][auction.itemId] = { ...auction.item, acquiredAt: Date.now(), sourceAuction: auctionId };
+      market.ledger = market.ledger || {};
+      market.ledger[crypto.randomUUID()] = { type: "auction_sale", buyerId: winnerId, sellerId: auction.sellerId, auctionId, amount: auction.currentBid, createdAt: Date.now() };
+      notify(market, winnerId, "auction", "Вы выиграли аукцион", "Предмет добавлен в инвентарь.", { auctionId });
+      notify(market, auction.sellerId, "auction", "Аукцион завершён", "Предмет продан.", { auctionId });
+      auction.winnerId = winnerId;
+    } else {
+      market.inventory = market.inventory || {};
+      market.inventory[auction.sellerId] = market.inventory[auction.sellerId] || {};
+      market.inventory[auction.sellerId][auction.itemId] = { ...auction.item, acquiredAt: Date.now() };
+      notify(market, auction.sellerId, "auction", "Аукцион завершён", "Ставок не было, предмет возвращён.", { auctionId });
+    }
+    auction.status = "completed";
+    auction.completedAt = Date.now();
+    return market;
+  });
+  failIfAborted(result, "Аукцион ещё идёт или уже закрыт.");
+  return { success: true };
+});
+exports.settleExpiredAuctions = require("firebase-functions/v2/scheduler").onSchedule("every 1 minutes", async () => {
+  await db.ref(ROOT).transaction((market) => {
+    if (!market || !market.auctions) return;
+    let changed = false;
+    for (const auction of Object.values(market.auctions)) {
+      if (!auction || auction.status !== "active" || Date.now() < auction.endAt) continue;
+      const winnerId = auction.highestBidderId;
+      if (winnerId) {
+        const seller = market.users && market.users[auction.sellerId];
+        if (!seller || !seller.private) continue;
+        seller.private.vcoinBalance = Number(seller.private.vcoinBalance || 0) + Number(auction.currentBid || 0);
+        market.inventory = market.inventory || {};
+        market.inventory[winnerId] = market.inventory[winnerId] || {};
+        market.inventory[winnerId][auction.itemId] = { ...auction.item, acquiredAt: Date.now(), sourceAuction: auction.id || null };
+        market.ledger = market.ledger || {};
+        market.ledger[crypto.randomUUID()] = { type: "auction_sale", buyerId: winnerId, sellerId: auction.sellerId, auctionId: auction.id || null, amount: auction.currentBid, createdAt: Date.now() };
+        notify(market, winnerId, "auction", "Вы выиграли аукцион", "Предмет добавлен в инвентарь.");
+        notify(market, auction.sellerId, "auction", "Аукцион завершён", "Предмет продан.");
+        auction.winnerId = winnerId;
+      } else {
+        market.inventory = market.inventory || {};
+        market.inventory[auction.sellerId] = market.inventory[auction.sellerId] || {};
+        market.inventory[auction.sellerId][auction.itemId] = { ...auction.item, acquiredAt: Date.now() };
+        notify(market, auction.sellerId, "auction", "Аукцион завершён", "Ставок не было, предмет возвращён.");
+      }
+      auction.status = "completed"; auction.completedAt = Date.now(); changed = true;
+    }
+    return changed ? market : undefined;
+  });
+});
+exports.createOffer = onCall(async (request) => {
+  const uid = requireUser(request);
+  const listingId = request.data && request.data.listingId;
+  const amount = positiveInt(request.data && request.data.amount, "Предложение");
+  if (!validId(listingId) || amount > 1000000000) throw new HttpsError("invalid-argument", "Некорректное предложение.");
+  const offerId = crypto.randomUUID();
+  const result = await db.ref(ROOT).transaction((market) => {
+    const listing = market && market.listings && market.listings[listingId];
+    if (!listing || listing.status !== "active" || listing.sellerId === uid) return;
+    market.offers = market.offers || {};
+    market.offers[offerId] = { listingId, buyerId: uid, sellerId: listing.sellerId, amount, status: "pending", createdAt: Date.now() };
+    notify(market, listing.sellerId, "offer", "Новое предложение цены", "Покупатель предложил свою цену.", { offerId, listingId, amount });
+    return market;
+  });
+  failIfAborted(result, "Нельзя предложить цену для этого лота.");
+  return { offerId };
+});
+exports.respondOffer = onCall(async (request) => {
+  const uid = requireUser(request);
+  const offerId = request.data && request.data.offerId;
+  const accept = request.data && request.data.accept === true;
+  if (!validId(offerId)) throw new HttpsError("invalid-argument", "Некорректное предложение.");
+  const result = await db.ref(ROOT).transaction((market) => {
+    const offer = market && market.offers && market.offers[offerId];
+    const listing = offer && market.listings && market.listings[offer.listingId];
+    if (!offer || offer.sellerId !== uid || offer.status !== "pending" || !listing || listing.status !== "active") return;
+    offer.status = accept ? "accepted" : "declined";
+    offer.respondedAt = Date.now();
+    notify(market, offer.buyerId, "offer", accept ? "Предложение принято" : "Предложение отклонено", "Ответ продавца получен.", { offerId });
+    return market;
+  });
+  failIfAborted(result, "Предложение уже обработано или недоступно.");
+  return { success: true };
+});
+exports.buyAcceptedOffer = onCall(async (request) => {
+  const uid = requireUser(request);
+  const offerId = request.data && request.data.offerId;
+  if (!validId(offerId)) throw new HttpsError("invalid-argument", "Некорректное предложение.");
+  const result = await db.ref(ROOT).transaction((market) => {
+    const offer = market && market.offers && market.offers[offerId];
+    const listing = offer && market.listings && market.listings[offer.listingId];
+    if (!offer || offer.buyerId !== uid || offer.status !== "accepted" || !listing || listing.status !== "active") return;
+    const buyer = market.users && market.users[uid], seller = market.users && market.users[offer.sellerId];
+    if (!buyer || !seller || !buyer.private || !seller.private) return;
+    const price = Number(offer.amount), balance = Number(buyer.private.vcoinBalance || 0);
+    if (!Number.isSafeInteger(price) || balance < price) return;
+    buyer.private.vcoinBalance = balance - price;
+    seller.private.vcoinBalance = Number(seller.private.vcoinBalance || 0) + price;
+    market.inventory = market.inventory || {}; market.inventory[uid] = market.inventory[uid] || {};
+    market.inventory[uid][listing.itemId] = { name: listing.name, icon: listing.icon, rarity: listing.rarity, acquiredAt: Date.now(), sourceListing: offer.listingId };
+    listing.status = "sold"; listing.buyerId = uid; listing.soldAt = Date.now();
+    offer.status = "completed"; offer.completedAt = Date.now();
+    market.ledger = market.ledger || {};
+    market.ledger[crypto.randomUUID()] = { type: "offer_purchase", buyerId: uid, sellerId: offer.sellerId, listingId: offer.listingId, amount: price, createdAt: Date.now() };
+    notify(market, offer.sellerId, "sale", "Продажа завершена", "Предмет куплен по предложенной цене.");
+    notify(market, uid, "purchase", "Покупка завершена", "Предмет добавлен в инвентарь.");
+    return market;
+  });
+  failIfAborted(result, "Покупка по предложению невозможна: проверьте баланс и статус.");
+  return { success: true };
+});
+exports.createReview = onCall(async (request) => {
+  const uid = requireUser(request);
+  const ledgerId = request.data && request.data.ledgerId;
+  const rating = Number(request.data && request.data.rating);
+  const comment = cleanText(request.data && request.data.comment, 280);
+  if (!validId(ledgerId) || !Number.isInteger(rating) || rating < 1 || rating > 5) throw new HttpsError("invalid-argument", "Оценка должна быть от 1 до 5.");
+  const reviewId = crypto.randomUUID();
+  const result = await db.ref(ROOT).transaction((market) => {
+    const ledger = market && market.ledger && market.ledger[ledgerId];
+    if (!ledger || ledger.buyerId !== uid || !ledger.sellerId || ledger.sellerId === uid || !["purchase","offer_purchase","auction_sale"].includes(ledger.type)) return;
+    market.reviews = market.reviews || {};
+    if (Object.values(market.reviews).some(r => r && r.ledgerId === ledgerId)) return;
+    market.reviews[reviewId] = { ledgerId, buyerId: uid, sellerId: ledger.sellerId, rating, comment, createdAt: Date.now() };
+    const seller = market.users && market.users[ledger.sellerId] && market.users[ledger.sellerId].public;
+    if (seller) {
+      const count = Number(seller.reviewCount || 0), average = Number(seller.reputation || 0);
+      seller.reputation = Number(((average * count + rating) / (count + 1)).toFixed(2));
+      seller.reviewCount = count + 1;
+    }
+    notify(market, ledger.sellerId, "review", "Новый отзыв", "Покупатель оставил отзыв о сделке.");
+    return market;
+  });
+  failIfAborted(result, "Отзыв возможен только один раз после завершённой покупки.");
+  return { success: true, reviewId };
+});
+exports.markNotificationsRead = onCall(async (request) => {
+  const uid = requireUser(request);
+  const ids = request.data && request.data.notificationIds;
+  if (!Array.isArray(ids) || ids.length > 100 || ids.some(id => !validId(id))) throw new HttpsError("invalid-argument", "Некорректный список уведомлений.");
+  const result = await db.ref(ROOT).transaction((market) => {
+    if (!market || !market.notifications || !market.notifications[uid]) return;
+    for (const id of ids) if (market.notifications[uid][id]) market.notifications[uid][id].read = true;
+    return market;
+  });
+  return { success: true };
 });
