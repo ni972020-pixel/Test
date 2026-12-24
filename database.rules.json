@@ -179,6 +179,12 @@
           ".read": "auth != null && auth.uid === $uid",
           ".write": false
         }
+      },
+      "userOffers": {
+        "$uid": {
+          ".read": "auth != null && auth.uid === $uid",
+          ".write": false
+        }
       }
     }
   }
