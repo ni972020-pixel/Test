@@ -257,3 +257,36 @@ exports.cancelTrade = onCall(async (request) => {
   failIfAborted(result, "Трейд уже завершён или недоступен.");
   return { success: true };
 });
+
+
+exports.claimDailyItem = onCall(async (request) => {
+  const uid = requireUser(request);
+  const day = new Date().toISOString().slice(0, 10);
+  const pool = [
+    { name: "Daily Shard", icon: "✧", rarity: "COMMON" },
+    { name: "Carbon Token", icon: "⬡", rarity: "COMMON" },
+    { name: "Silver Fragment", icon: "◈", rarity: "RARE" }
+  ];
+  const reward = pool[Math.floor(Math.random() * pool.length)];
+  const itemId = crypto.randomUUID();
+  const result = await db.ref(ROOT).transaction((market) => {
+    if (!market || !market.users || !market.users[uid]) return;
+    if (!market.dailyClaims) market.dailyClaims = {};
+    if (!market.dailyClaims[uid]) market.dailyClaims[uid] = {};
+    if (market.dailyClaims[uid][day]) return;
+    if (!market.inventory) market.inventory = {};
+    if (!market.inventory[uid]) market.inventory[uid] = {};
+    market.inventory[uid][itemId] = {
+      ...reward,
+      acquiredAt: Date.now(),
+      source: "daily"
+    };
+    market.dailyClaims[uid][day] = {
+      itemId,
+      claimedAt: Date.now()
+    };
+    return market;
+  });
+  failIfAborted(result, "Ежедневный предмет уже получен или профиль ещё не готов.");
+  return { success: true, itemId, reward, day };
+});
