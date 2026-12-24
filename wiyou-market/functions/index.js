@@ -559,7 +559,6 @@ exports.buyAcceptedOffer = onCall(async (request) => {
     for (const owner of [uid, offer.sellerId]) { market.userLedger[owner] = market.userLedger[owner] || {}; market.userLedger[owner][ledgerId] = entry; }
     notify(market, offer.sellerId, "sale", "Продажа завершена", "Предмет куплен по предложенной цене.");
     notify(market, uid, "purchase", "Покупка завершена", "Предмет добавлен в инвентарь.");
-    notify(market, uid, "purchase", "Покупка завершена", "Предмет добавлен в инвентарь.");
     return market;
   });
   failIfAborted(result, "Покупка по предложению невозможна: проверьте баланс и статус.");
