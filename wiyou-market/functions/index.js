@@ -395,11 +395,13 @@ exports.placeBid = onCall(async (request) => {
     const bidder = market.users && market.users[uid], previousId = auction.highestBidderId;
     if (!bidder || !bidder.private) return;
     const balance = Number(bidder.private.vcoinBalance || 0);
-    if (balance < amount) return;
     const previous = previousId && market.users && market.users[previousId];
     if (previousId && (!previous || !previous.private)) return;
-    if (previousId) previous.private.vcoinBalance = Number(previous.private.vcoinBalance || 0) + Number(auction.currentBid || 0);
-    bidder.private.vcoinBalance = balance - amount;
+    const previousBid = Number(auction.currentBid || 0);
+    const available = balance + (previousId === uid ? previousBid : 0);
+    if (available < amount) return;
+    if (previousId) previous.private.vcoinBalance = Number(previous.private.vcoinBalance || 0) + previousBid;
+    bidder.private.vcoinBalance = available - amount;
     auction.currentBid = amount;
     auction.highestBidderId = uid;
     auction.updatedAt = Date.now();
