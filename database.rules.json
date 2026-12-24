@@ -11,7 +11,8 @@
     "usernames": {
       "$username": {
         ".read": "auth != null",
-        ".write": "auth != null && ((!data.exists() && newData.val() === auth.uid) || data.val() === auth.uid)"
+        ".write": "auth != null && newData.val() === auth.uid && (!data.exists() || data.val() === auth.uid)",
+        ".validate": "newData.isString() && newData.val() === auth.uid"
       }
     },
     "posts": {
@@ -106,11 +107,13 @@
         "$uid": {
           "public": {
             ".read": "auth != null",
-            ".write": false
+            ".write": "auth != null && auth.uid === $uid && !data.exists()",
+            ".validate": "newData.hasChildren(['displayName','reputation','completedTrades','createdAt']) && newData.child('displayName').isString() && newData.child('displayName').val().length >= 2 && newData.child('displayName').val().length <= 16 && newData.child('reputation').val() === 0 && newData.child('completedTrades').val() === 0 && newData.child('createdAt').isNumber()"
           },
           "private": {
             ".read": "auth != null && auth.uid === $uid",
-            ".write": false
+            ".write": "auth != null && auth.uid === $uid && !data.exists()",
+            ".validate": "newData.hasChildren(['vcoinBalance']) && newData.child('vcoinBalance').val() === 0"
           }
         }
       },
@@ -145,7 +148,8 @@
       "publicUsers": {
         "$uid": {
           ".read": "auth != null",
-          ".write": false
+          ".write": "auth != null && auth.uid === $uid && !data.exists()",
+          ".validate": "newData.hasChildren(['displayName','reputation','completedTrades','createdAt']) && newData.child('displayName').isString() && newData.child('reputation').val() === 0 && newData.child('completedTrades').val() === 0 && newData.child('createdAt').isNumber()"
         }
       },
       "auctions": {
