@@ -249,7 +249,11 @@ exports.finalizeTrade = onCall(async (request) => {
     }
     return market;
   });
-  if (!result.committed) throw new HttpsError("failed-precondition", "Отсчёт истёк или трейд изменился. Обмен не выполнен.");
+  if (!result.committed) {
+    const current = await db.ref(ROOT + "/trades/" + tradeId).get();
+    if (current.exists() && current.val().status === "completed") return { status: "completed" };
+    throw new HttpsError("failed-precondition", "Отсчёт истёк или трейд изменился. Обмен не выполнен.");
+  }
   return { status: "completed" };
 });
 
