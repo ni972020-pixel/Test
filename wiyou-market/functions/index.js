@@ -612,3 +612,47 @@ exports.toggleWishlist = onCall(async (request) => {
   failIfAborted(result, "Лот не найден.");
   return { saved: !!(result.snapshot.val().wishlists && result.snapshot.val().wishlists[uid] && result.snapshot.val().wishlists[uid][listingId]) };
 });
+
+
+exports.settleExpiredTrades = require("firebase-functions/v2/scheduler").onSchedule("every 1 minutes", async () => {
+  await db.ref(ROOT).transaction((market) => {
+    if (!market || !market.trades) return;
+    let changed = false;
+    for (const [tradeId, trade] of Object.entries(market.trades)) {
+      if (!trade || trade.status !== "countdown" || Date.now() - Number(trade.countdownStartedAt || 0) < 3000 ||
+          trade.countdownVersion !== trade.version) continue;
+      const ids = Object.keys(trade.participants || {});
+      if (ids.length !== 2 || !ids.every(id => trade.accepted && trade.accepted[id] === true)) continue;
+      const [a,b] = ids, aItems = trade.offers[a] || [], bItems = trade.offers[b] || [];
+      if (!market.inventory || !market.inventory[a] || !market.inventory[b] ||
+          !aItems.every(id => market.inventory[a][id] && market.inventory[a][id].reservedBy === tradeId) ||
+          !bItems.every(id => market.inventory[b][id] && market.inventory[b][id].reservedBy === tradeId)) {
+        for (const owner of ids) for (const itemId of (trade.offers[owner] || [])) {
+          const item = market.inventory && market.inventory[owner] && market.inventory[owner][itemId];
+          if (item && item.reservedBy === tradeId) delete item.reservedBy;
+        }
+        trade.status = "cancelled"; trade.cancelledAt = Date.now(); trade.cancelReason = "validation";
+        changed = true; continue;
+      }
+      const movingA = aItems.map(id => ({ id, item: market.inventory[a][id] }));
+      const movingB = bItems.map(id => ({ id, item: market.inventory[b][id] }));
+      for (const x of movingA) delete market.inventory[a][x.id];
+      for (const x of movingB) delete market.inventory[b][x.id];
+      for (const x of movingA) { delete x.item.reservedBy; market.inventory[b][x.id] = x.item; }
+      for (const x of movingB) { delete x.item.reservedBy; market.inventory[a][x.id] = x.item; }
+      trade.status = "completed"; trade.completedAt = Date.now();
+      const ledgerId = crypto.randomUUID(), entry = { type: "trade", buyerId: a, sellerId: b, amount: 0, tradeId, createdAt: Date.now() };
+      market.ledger = market.ledger || {}; market.ledger[ledgerId] = entry; market.userLedger = market.userLedger || {};
+      for (const owner of [a,b]) {
+        market.userLedger[owner] = market.userLedger[owner] || {}; market.userLedger[owner][ledgerId] = entry;
+        if (market.users && market.users[owner] && market.users[owner].public) {
+          market.users[owner].public.completedTrades = Number(market.users[owner].public.completedTrades || 0) + 1;
+          market.publicUsers = market.publicUsers || {}; market.publicUsers[owner] = { ...market.users[owner].public };
+        }
+        notify(market, owner, "trade", "Трейд завершён", "Предметы обменены.", { tradeId });
+      }
+      changed = true;
+    }
+    return changed ? market : undefined;
+  });
+});
