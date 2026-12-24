@@ -569,7 +569,8 @@ exports.createReview = onCall(async (request) => {
     if (!ledger || ledger.buyerId !== uid || !ledger.sellerId || ledger.sellerId === uid || !["purchase","offer_purchase","auction_sale"].includes(ledger.type)) return;
     market.reviews = market.reviews || {};
     if (Object.values(market.reviews).some(r => r && r.ledgerId === ledgerId)) return;
-    market.reviews[reviewId] = { ledgerId, buyerId: uid, sellerId: ledger.sellerId, rating, comment, createdAt: Date.now() };
+    const sellerPublic = market.users && market.users[ledger.sellerId] && market.users[ledger.sellerId].public;
+    market.reviews[reviewId] = { ledgerId, buyerId: uid, sellerId: ledger.sellerId, sellerName: cleanText(sellerPublic && sellerPublic.displayName, 24) || "Collector", rating, comment, createdAt: Date.now() };
     const seller = market.users && market.users[ledger.sellerId] && market.users[ledger.sellerId].public;
     if (seller) {
       const count = Number(seller.reviewCount || 0), average = Number(seller.reputation || 0);
