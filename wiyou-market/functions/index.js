@@ -408,8 +408,12 @@ exports.placeBid = onCall(async (request) => {
     if (previousId && (!previous || !previous.private)) return;
     const previousBid = Number(auction.currentBid || 0);
     const available = balance + (previousId === uid ? previousBid : 0);
-    if (available < amount) return;
-    if (previousId) previous.private.vcoinBalance = Number(previous.private.vcoinBalance || 0) + previousBid;
+    if (!Number.isSafeInteger(available) || available < amount) return;
+    if (previousId) {
+      const refunded = Number(previous.private.vcoinBalance || 0) + previousBid;
+      if (!Number.isSafeInteger(refunded)) return;
+      previous.private.vcoinBalance = refunded;
+    }
     bidder.private.vcoinBalance = available - amount;
     auction.currentBid = amount;
     auction.highestBidderId = uid;
@@ -431,7 +435,7 @@ exports.closeAuction = onCall(async (request) => {
     const winnerId = auction.highestBidderId;
     if (winnerId) {
       const seller = market.users && market.users[auction.sellerId];
-      if (!seller || !seller.private) return;
+      if (!seller || !seller.private || !Number.isSafeInteger(Number(seller.private.vcoinBalance || 0) + Number(auction.currentBid || 0))) return;
       seller.private.vcoinBalance = Number(seller.private.vcoinBalance || 0) + Number(auction.currentBid || 0);
       market.inventory = market.inventory || {};
       market.inventory[winnerId] = market.inventory[winnerId] || {};
@@ -466,7 +470,7 @@ exports.settleExpiredAuctions = require("firebase-functions/v2/scheduler").onSch
       const winnerId = auction.highestBidderId;
       if (winnerId) {
         const seller = market.users && market.users[auction.sellerId];
-        if (!seller || !seller.private) continue;
+        if (!seller || !seller.private || !Number.isSafeInteger(Number(seller.private.vcoinBalance || 0) + Number(auction.currentBid || 0))) continue;
         seller.private.vcoinBalance = Number(seller.private.vcoinBalance || 0) + Number(auction.currentBid || 0);
         market.inventory = market.inventory || {};
         market.inventory[winnerId] = market.inventory[winnerId] || {};
@@ -538,10 +542,10 @@ exports.buyAcceptedOffer = onCall(async (request) => {
     if (!offer || offer.buyerId !== uid || offer.status !== "accepted" || !listing || listing.status !== "active") return;
     const buyer = market.users && market.users[uid], seller = market.users && market.users[offer.sellerId];
     if (!buyer || !seller || !buyer.private || !seller.private) return;
-    const price = Number(offer.amount), balance = Number(buyer.private.vcoinBalance || 0);
-    if (!Number.isSafeInteger(price) || balance < price) return;
+    const price = Number(offer.amount), balance = Number(buyer.private.vcoinBalance || 0), sellerBalance = Number(seller.private.vcoinBalance || 0);
+    if (!Number.isSafeInteger(price) || balance < price || !Number.isSafeInteger(sellerBalance + price)) return;
     buyer.private.vcoinBalance = balance - price;
-    seller.private.vcoinBalance = Number(seller.private.vcoinBalance || 0) + price;
+    seller.private.vcoinBalance = sellerBalance + price;
     market.inventory = market.inventory || {}; market.inventory[uid] = market.inventory[uid] || {};
     market.inventory[uid][listing.itemId] = { name: listing.name, icon: listing.icon, rarity: listing.rarity, acquiredAt: Date.now(), sourceListing: offer.listingId };
     listing.status = "sold"; listing.buyerId = uid; listing.soldAt = Date.now();
