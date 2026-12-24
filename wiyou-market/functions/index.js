@@ -139,6 +139,7 @@ exports.createTrade = onCall(async (request) => {
       status: "open",
       createdAt: Date.now()
     };
+    notify(market, otherId, "trade", "Новое приглашение в трейд", "Вас пригласили обменяться предметами.", { tradeId });
     return market;
   });
   failIfAborted(result, "Не удалось создать трейд: проверьте пользователя.");
@@ -493,6 +494,7 @@ exports.createOffer = onCall(async (request) => {
     const offer = { listingId, buyerId: uid, sellerId: listing.sellerId, amount, status: "pending", createdAt: Date.now() };
     market.offers[offerId] = offer;
     market.userOffers = market.userOffers || {}; market.userOffers[listing.sellerId] = market.userOffers[listing.sellerId] || {}; market.userOffers[listing.sellerId][offerId] = offer;
+    market.userOffers[uid] = market.userOffers[uid] || {}; market.userOffers[uid][offerId] = offer;
     notify(market, listing.sellerId, "offer", "Новое предложение цены", "Покупатель предложил свою цену.", { offerId, listingId, amount });
     return market;
   });
@@ -544,6 +546,7 @@ exports.buyAcceptedOffer = onCall(async (request) => {
     market.ledger[ledgerId] = entry; market.userLedger = market.userLedger || {};
     for (const owner of [uid, offer.sellerId]) { market.userLedger[owner] = market.userLedger[owner] || {}; market.userLedger[owner][ledgerId] = entry; }
     notify(market, offer.sellerId, "sale", "Продажа завершена", "Предмет куплен по предложенной цене.");
+    notify(market, uid, "purchase", "Покупка завершена", "Предмет добавлен в инвентарь.");
     notify(market, uid, "purchase", "Покупка завершена", "Предмет добавлен в инвентарь.");
     return market;
   });
