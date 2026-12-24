@@ -590,3 +590,20 @@ exports.markNotificationsRead = onCall(async (request) => {
   });
   return { success: true };
 });
+
+
+exports.toggleWishlist = onCall(async (request) => {
+  const uid = requireUser(request);
+  const listingId = request.data && request.data.listingId;
+  if (!validId(listingId)) throw new HttpsError("invalid-argument", "Некорректный лот.");
+  const result = await db.ref(ROOT).transaction((market) => {
+    const listing = market && market.listings && market.listings[listingId];
+    if (!listing) return;
+    market.wishlists = market.wishlists || {}; market.wishlists[uid] = market.wishlists[uid] || {};
+    if (market.wishlists[uid][listingId]) delete market.wishlists[uid][listingId];
+    else market.wishlists[uid][listingId] = { listingId, name: listing.name, icon: listing.icon, price: listing.price, sellerName: listing.sellerName || "Collector", createdAt: Date.now() };
+    return market;
+  });
+  failIfAborted(result, "Лот не найден.");
+  return { saved: !!(result.snapshot.val().wishlists && result.snapshot.val().wishlists[uid] && result.snapshot.val().wishlists[uid][listingId]) };
+});
