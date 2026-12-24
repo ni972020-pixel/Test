@@ -141,6 +141,44 @@
           ".read": "auth != null && auth.uid === $uid",
           ".write": false
         }
+      },
+      "publicUsers": {
+        "$uid": {
+          ".read": "auth != null",
+          ".write": false
+        }
+      },
+      "auctions": {
+        ".read": "auth != null",
+        ".write": false
+      },
+      "offers": {
+        "$offerId": {
+          ".read": "auth != null && (data.child('buyerId').val() === auth.uid || data.child('sellerId').val() === auth.uid)",
+          ".write": false
+        }
+      },
+      "reviews": {
+        ".read": "auth != null",
+        ".write": false
+      },
+      "notifications": {
+        "$uid": {
+          ".read": "auth != null && auth.uid === $uid",
+          ".write": false
+        }
+      },
+      "userLedger": {
+        "$uid": {
+          ".read": "auth != null && auth.uid === $uid",
+          ".write": false
+        }
+      },
+      "dailyCoinClaims": {
+        "$uid": {
+          ".read": "auth != null && auth.uid === $uid",
+          ".write": false
+        }
       }
     }
   }
