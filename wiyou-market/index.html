@@ -89,7 +89,7 @@ async function openRemoteTrade(tradeId){
   if(!auth.currentUser)return authMessage('Сначала войдите в аккаунт.');
   if(tradeUnsub)tradeUnsub();
   state.activeTradeId=tradeId;state.remoteTrade=null;state.tradeMessage='Подключение к трейду…';render();
-  tradeUnsub=database.ref('market/trades/'+tradeId).on('value',snap=>{if(!snap.exists()){state.remoteTrade=null;state.tradeMessage='Трейд не найден.';render();return}state.remoteTrade=snap.val();state.tradeMessage='';scheduleTradeFinalization(state.remoteTrade);render()},error=>{state.tradeMessage=firebaseError(error);render()});
+  tradeUnsub=listen(database.ref('market/trades/'+tradeId),snap=>{if(!snap.exists()){state.remoteTrade=null;state.tradeMessage='Трейд не найден.';render();return}state.remoteTrade=snap.val();state.tradeMessage='';scheduleTradeFinalization(state.remoteTrade);render()},error=>{state.tradeMessage=firebaseError(error);render()});
 }
 async function createRemoteTrade(){
   const other=$('#tradePartnerUid')?.value.trim();
