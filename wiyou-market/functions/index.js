@@ -455,7 +455,9 @@ exports.settleExpiredAuctions = require("firebase-functions/v2/scheduler").onSch
         market.inventory[winnerId] = market.inventory[winnerId] || {};
         market.inventory[winnerId][auction.itemId] = { ...auction.item, acquiredAt: Date.now(), sourceAuction: auction.id || null };
         market.ledger = market.ledger || {};
-        market.ledger[crypto.randomUUID()] = { type: "auction_sale", buyerId: winnerId, sellerId: auction.sellerId, auctionId: auction.id || null, amount: auction.currentBid, createdAt: Date.now() };
+        const ledgerId = crypto.randomUUID(), entry = { type: "auction_sale", buyerId: winnerId, sellerId: auction.sellerId, auctionId: auction.id || null, amount: auction.currentBid, createdAt: Date.now() };
+        market.ledger[ledgerId] = entry; market.userLedger = market.userLedger || {};
+        for (const owner of [winnerId, auction.sellerId]) { market.userLedger[owner] = market.userLedger[owner] || {}; market.userLedger[owner][ledgerId] = entry; }
         notify(market, winnerId, "auction", "Вы выиграли аукцион", "Предмет добавлен в инвентарь.");
         notify(market, auction.sellerId, "auction", "Аукцион завершён", "Предмет продан.");
         auction.winnerId = winnerId;
