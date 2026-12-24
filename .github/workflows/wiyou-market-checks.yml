@@ -1,0 +1,41 @@
+name: WIYOU MARKET checks
+
+on:
+  push:
+    paths:
+      - "wiyou-market/**"
+      - "database.rules.json"
+      - "firebase.json"
+      - ".github/workflows/wiyou-market-checks.yml"
+  pull_request:
+    paths:
+      - "wiyou-market/**"
+      - "database.rules.json"
+      - "firebase.json"
+  workflow_dispatch:
+
+jobs:
+  syntax-and-config:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Check Cloud Functions syntax
+        working-directory: wiyou-market/functions
+        run: node --check index.js
+      - name: Check frontend JavaScript syntax
+        run: |
+          node - <<'NODE'
+          const fs = require('fs');
+          const html = fs.readFileSync('wiyou-market/index.html', 'utf8');
+          const match = html.match(/<script>([\s\S]*?)<\/script>/);
+          if (!match) throw new Error('Inline application script not found');
+          new Function(match[1]);
+          console.log('Frontend JavaScript syntax: OK');
+          NODE
+      - name: Validate Firebase JSON
+        run: |
+          node -e "JSON.parse(require('fs').readFileSync('database.rules.json','utf8'))"
+          node -e "JSON.parse(require('fs').readFileSync('firebase.json','utf8'))"
