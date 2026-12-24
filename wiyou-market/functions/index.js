@@ -54,30 +54,48 @@ exports.createListing = onCall(async (request) => {
   const uid = requireUser(request);
   const itemId = request.data && request.data.itemId;
   const price = positiveInt(request.data && request.data.price, "Цена");
-  if (!validId(itemId) || price > 1000000000) {
-    throw new HttpsError("invalid-argument", "Некорректный предмет или цена.");
+  const name = cleanText(request.data && request.data.name, 60);
+  const description = cleanText(request.data && request.data.description, 400);
+  const category = cleanText(request.data && request.data.category, 32);
+  const icon = cleanText(request.data && request.data.icon, 8) || "◈";
+  const allowedCategories = ["Игровые предметы", "Коллекционные предметы", "Виртуальная валюта", "Другое"];
+  const customListing = !itemId;
+  if (price > 1000000000 || (itemId && !validId(itemId)) ||
+      (customListing && (name.length < 3 || !allowedCategories.includes(category)))) {
+    throw new HttpsError("invalid-argument", "Проверьте название, категорию и цену объявления.");
   }
   const listingId = crypto.randomUUID();
   const result = await db.ref(ROOT).transaction((market) => {
-    if (!market || !market.inventory || !market.inventory[uid] || !market.inventory[uid][itemId]) return;
-    const item = market.inventory[uid][itemId];
-    if (item.reservedBy) return;
+    const user = market && market.users && market.users[uid];
+    if (!user || !user.private) return;
+    let item;
+    if (customListing) {
+      item = { name, description, category, icon, rarity: "USER LISTING" };
+    } else {
+      const owned = market.inventory && market.inventory[uid] && market.inventory[uid][itemId];
+      if (!owned || owned.reservedBy) return;
+      item = {
+        name: cleanText(owned.name, 60),
+        description: cleanText(owned.description, 400),
+        category: cleanText(owned.category, 32) || "Коллекционные предметы",
+        icon: cleanText(owned.icon, 8) || "◈",
+        rarity: cleanText(owned.rarity, 24)
+      };
+      delete market.inventory[uid][itemId];
+    }
     if (!market.listings) market.listings = {};
     market.listings[listingId] = {
       sellerId: uid,
-      sellerName: cleanText(market.users[uid] && market.users[uid].public && market.users[uid].public.displayName, 24) || "Collector",
-      itemId,
-      name: cleanText(item.name, 60),
-      icon: cleanText(item.icon, 8),
-      rarity: cleanText(item.rarity, 24),
+      sellerName: cleanText(user.public && user.public.displayName, 24) || "Collector",
+      itemId: itemId || null,
+      ...item,
       price,
       status: "active",
       createdAt: Date.now()
     };
-    delete market.inventory[uid][itemId];
     return market;
   });
-  failIfAborted(result, "Предмет недоступен или уже зарезервирован.");
+  failIfAborted(result, "Профиль не готов или предмет недоступен.");
   return { listingId };
 });
 
@@ -103,7 +121,7 @@ exports.buyListing = onCall(async (request) => {
     buyer.private.vcoinBalance = balance - listing.price;
     seller.private.vcoinBalance = sellerBalance + listing.price;
     market.inventory[buyerId][newItemId] = {
-      name: listing.name, icon: listing.icon, rarity: listing.rarity,
+      name: listing.name, description: listing.description || '', category: listing.category || 'Коллекционные предметы', icon: listing.icon, rarity: listing.rarity,
       acquiredAt: Date.now(), sourceListing: listingId
     };
     listing.status = "sold";
