@@ -107,10 +107,12 @@ exports.buyListing = onCall(async (request) => {
     listing.status = "sold";
     listing.buyerId = buyerId;
     listing.soldAt = Date.now();
-    market.ledger[ledgerId] = {
-      type: "purchase", buyerId, sellerId: listing.sellerId,
-      listingId, amount: listing.price, createdAt: Date.now()
-    };
+    const entry = { type: "purchase", buyerId, sellerId: listing.sellerId, listingId, amount: listing.price, createdAt: Date.now() };
+    market.ledger[ledgerId] = entry;
+    market.userLedger = market.userLedger || {};
+    for (const owner of [buyerId, listing.sellerId]) { market.userLedger[owner] = market.userLedger[owner] || {}; market.userLedger[owner][ledgerId] = entry; }
+    notify(market, buyerId, "purchase", "Покупка завершена", "Предмет добавлен в инвентарь.", { listingId });
+    notify(market, listing.sellerId, "sale", "Продажа завершена", "Ваш предмет продан.", { listingId });
     return market;
   });
   failIfAborted(result, "Лот уже продан, баланс недостаточен или сделка недоступна.");
@@ -350,7 +352,8 @@ exports.claimDailyCoins = onCall(async (request) => {
     user.private.vcoinBalance = balance + amount;
     market.dailyCoinClaims[uid][day] = { amount, claimedAt: Date.now() };
     market.ledger = market.ledger || {};
-    market.ledger[crypto.randomUUID()] = { type: "daily_reward", buyerId: uid, sellerId: uid, amount, createdAt: Date.now() };
+    const ledgerId = crypto.randomUUID(), entry = { type: "daily_reward", buyerId: uid, sellerId: uid, amount, createdAt: Date.now() };
+    market.ledger[ledgerId] = entry; market.userLedger = market.userLedger || {}; market.userLedger[uid] = market.userLedger[uid] || {}; market.userLedger[uid][ledgerId] = entry;
     notify(market, uid, "reward", "Ежедневная награда", "Начислено 10 VCoin.", { amount });
     return market;
   });
@@ -368,7 +371,7 @@ exports.createAuction = onCall(async (request) => {
     const item = market && market.inventory && market.inventory[uid] && market.inventory[uid][itemId];
     if (!item || item.reservedBy) return;
     market.auctions = market.auctions || {};
-    market.auctions[auctionId] = { sellerId: uid, itemId, item: { name: cleanText(item.name,60), icon: cleanText(item.icon,8), rarity: cleanText(item.rarity,24) }, startPrice, currentBid: startPrice, highestBidderId: null, endAt: Date.now() + durationHours*3600000, status: "active", createdAt: Date.now() };
+    market.auctions[auctionId] = { id: auctionId, sellerId: uid, itemId, item: { name: cleanText(item.name,60), icon: cleanText(item.icon,8), rarity: cleanText(item.rarity,24) }, startPrice, currentBid: startPrice, highestBidderId: null, endAt: Date.now() + durationHours*3600000, status: "active", createdAt: Date.now() };
     delete market.inventory[uid][itemId];
     return market;
   });
@@ -417,7 +420,10 @@ exports.closeAuction = onCall(async (request) => {
       market.inventory[winnerId] = market.inventory[winnerId] || {};
       market.inventory[winnerId][auction.itemId] = { ...auction.item, acquiredAt: Date.now(), sourceAuction: auctionId };
       market.ledger = market.ledger || {};
-      market.ledger[crypto.randomUUID()] = { type: "auction_sale", buyerId: winnerId, sellerId: auction.sellerId, auctionId, amount: auction.currentBid, createdAt: Date.now() };
+      const ledgerId = crypto.randomUUID();
+      const entry = { type: "auction_sale", buyerId: winnerId, sellerId: auction.sellerId, auctionId, amount: auction.currentBid, createdAt: Date.now() };
+      market.ledger[ledgerId] = entry; market.userLedger = market.userLedger || {};
+      for (const owner of [winnerId, auction.sellerId]) { market.userLedger[owner] = market.userLedger[owner] || {}; market.userLedger[owner][ledgerId] = entry; }
       notify(market, winnerId, "auction", "Вы выиграли аукцион", "Предмет добавлен в инвентарь.", { auctionId });
       notify(market, auction.sellerId, "auction", "Аукцион завершён", "Предмет продан.", { auctionId });
       auction.winnerId = winnerId;
@@ -517,7 +523,10 @@ exports.buyAcceptedOffer = onCall(async (request) => {
     listing.status = "sold"; listing.buyerId = uid; listing.soldAt = Date.now();
     offer.status = "completed"; offer.completedAt = Date.now();
     market.ledger = market.ledger || {};
-    market.ledger[crypto.randomUUID()] = { type: "offer_purchase", buyerId: uid, sellerId: offer.sellerId, listingId: offer.listingId, amount: price, createdAt: Date.now() };
+    const ledgerId = crypto.randomUUID();
+    const entry = { type: "offer_purchase", buyerId: uid, sellerId: offer.sellerId, listingId: offer.listingId, amount: price, createdAt: Date.now() };
+    market.ledger[ledgerId] = entry; market.userLedger = market.userLedger || {};
+    for (const owner of [uid, offer.sellerId]) { market.userLedger[owner] = market.userLedger[owner] || {}; market.userLedger[owner][ledgerId] = entry; }
     notify(market, offer.sellerId, "sale", "Продажа завершена", "Предмет куплен по предложенной цене.");
     notify(market, uid, "purchase", "Покупка завершена", "Предмет добавлен в инвентарь.");
     return market;
