@@ -98,6 +98,44 @@
           }
         }
       }
+    },
+    "market": {
+      ".read": false,
+      ".write": false,
+      "users": {
+        "$uid": {
+          "public": {
+            ".read": "auth != null",
+            ".write": false
+          },
+          "private": {
+            ".read": "auth != null && auth.uid === $uid",
+            ".write": false
+          }
+        }
+      },
+      "inventory": {
+        "$uid": {
+          ".read": "auth != null && auth.uid === $uid",
+          ".write": false
+        }
+      },
+      "listings": {
+        ".read": "auth != null",
+        ".write": false
+      },
+      "trades": {
+        "$tradeId": {
+          ".read": "auth != null && data.child('participants').child(auth.uid).val() === true",
+          ".write": false
+        }
+      },
+      "ledger": {
+        "$entryId": {
+          ".read": "auth != null && (data.child('buyerId').val() === auth.uid || data.child('sellerId').val() === auth.uid)",
+          ".write": false
+        }
+      }
     }
   }
 }
